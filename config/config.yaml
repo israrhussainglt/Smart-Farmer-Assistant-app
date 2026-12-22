@@ -1,5 +1,7 @@
 embedding_model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-llm_model: "llama3-8b-8192"
+llm_model: "openai/gpt-oss-120b"
+# Used only by reasoning models (gpt-oss): low = fastest
+reasoning_effort: "low"
 languages:
   en: "English"
   ur: "Urdu"
@@ -10,8 +12,8 @@ sources:
   pest_management: "Pest Management"
 error_messages:
   ur:
-    no_answer: "Sorry, I couldn't generate an answer. Please try again."
-    processing: "Processing your query..."
+    no_answer: "معذرت، جواب تیار نہیں ہو سکا۔ براہ کرم دوبارہ کوشش کریں۔"
+    processing: "آپ کا سوال پروسیس ہو رہا ہے..."
   en:
     no_answer: "Sorry, I couldn't generate an answer. Please try again."
     processing: "Processing your query..."

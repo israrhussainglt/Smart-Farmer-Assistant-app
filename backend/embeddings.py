@@ -1,37 +1,39 @@
-from chromadb.utils import embedding_functions
-from langchain.docstore.document import Document
-from typing import List, Dict, Tuple
-import yaml
+from functools import lru_cache
+from typing import Dict, List, Tuple
 import logging
-import os
+
+from chromadb.utils import embedding_functions
+from langchain_core.documents import Document
+
+from backend.config import get_config
 
 logger = logging.getLogger(__name__)
 
-def generate_embeddings(documents: List[Document], metadata: List[Dict]) -> Tuple[List, List, List]:
+
+@lru_cache(maxsize=1)
+def get_embedding_function():
+    """Load the embedding model once and reuse it for every request."""
+    model_name = get_config()["embedding_model"]
+    logger.info(f"Loading embedding model: {model_name}")
+    try:
+        # Use the copy already on disk first: works without internet and starts faster
+        return embedding_functions.SentenceTransformerEmbeddingFunction(
+            model_name=model_name, local_files_only=True
+        )
+    except Exception:
+        logger.info("Embedding model not found locally, downloading it (first run only)...")
+        return embedding_functions.SentenceTransformerEmbeddingFunction(model_name=model_name)
+
+
+def generate_embeddings(documents: List[Document], metadata: List[Dict] = None) -> Tuple[List, List, List]:
     """Generate embeddings for document chunks."""
     try:
-        # Try different paths for config file
-        config_paths = ['config/config.yaml', '../config/config.yaml', os.path.join(os.path.dirname(__file__), '../config/config.yaml')]
-        config = None
-        
-        for path in config_paths:
-            try:
-                with open(path, 'r') as f:
-                    config = yaml.safe_load(f)
-                    break
-            except FileNotFoundError:
-                continue
-                
-        if not config:
-            raise FileNotFoundError("Could not find config/config.yaml")
-        
-        embedding_function = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=config["embedding_model"]
-        )
         texts = [doc.page_content for doc in documents]
-        embeddings = embedding_function(texts)
+        if metadata is None:
+            metadata = [doc.metadata for doc in documents]
         metadatas = [meta if meta else {} for meta in metadata[:len(documents)]]
-        
+        embeddings = get_embedding_function()(texts) if texts else []
+
         logger.info(f"Generated embeddings for {len(texts)} document chunks")
         return embeddings, texts, metadatas
     except Exception as e:

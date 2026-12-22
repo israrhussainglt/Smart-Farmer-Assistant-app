@@ -1,52 +1,109 @@
+import hashlib
+import json
+import logging
+import os
+import threading
+from typing import Dict, List, Optional
+
 import chromadb
 import groq
 import requests
-from translate import Translator
-from chromadb.utils import embedding_functions
-import yaml
-import os
-import logging
-from typing import List, Dict
+
+from backend.config import CACHE_FILE, CHROMA_DIR, get_config
+from backend.embeddings import get_embedding_function
 
 logger = logging.getLogger(__name__)
 
+SYSTEM_PROMPT = (
+    "You are AgroDoc, a smart farmer assistant for farmers in Pakistan. "
+    "Answer using the provided context and, when given, the local weather. "
+    "Use clear, simple language suitable for low-tech farmers, and keep answers short and practical. "
+    "If the context does not contain the answer, say you are not sure and suggest contacting the "
+    "local agriculture extension office. Never invent pesticide or fertilizer doses; when you mention "
+    "a chemical, remind the farmer to follow the label and local expert advice."
+)
+
+LANGUAGE_NAMES = {"ur": "Urdu", "en": "English"}
+
+
+def _normalize(query: str) -> str:
+    return " ".join(query.lower().split())
+
+
+def _chunk_id(text: str, metadata: Dict) -> str:
+    """Stable ID from source + content, so re-uploading the same file doesn't create duplicates."""
+    key = f"{metadata.get('source', '')}::{text}"
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
 class AgroDocRAG:
     def __init__(self):
-        """Initialize RAG pipeline with persistent ChromaDB, Groq LLM, and translation."""
-        with open('config/config.yaml', 'r') as f:
-            self.config = yaml.safe_load(f)
-        
-        # Use persistent ChromaDB to store data in data/processed/
-        self.client = chromadb.PersistentClient(path="data/processed")
-        self.collection = self.client.get_or_create_collection("agri_docs")
-        self.embedding_function = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=self.config["embedding_model"]
-        )
-        # Initialize Groq client with fallback
-        try:
-            self.groq_client = groq.Groq(api_key=os.getenv("GROQ_API_KEY"))
-        except TypeError:
-            # Handle case where proxies parameter is not supported
-            import httpx
-            self.groq_client = groq.Groq(
-                api_key=os.getenv("GROQ_API_KEY"),
-                http_client=httpx.Client(follow_redirects=True)
-            )
-        # Initialize translators
-        self.translators = {"ur": Translator(to_lang="ur")}
-        self.weather_api_key = os.getenv("WEATHER_API_KEY")
-        self.offline_cache = {}  # Simple cache for offline answers
+        """Initialize RAG pipeline with persistent ChromaDB, Groq LLM and an on-disk answer cache."""
+        self.config = get_config()
 
-    def store_documents(self, texts: List[str], embeddings: List, metadatas: List[Dict]) -> None:
-        """Store document chunks and embeddings in ChromaDB."""
+        CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+        self.client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+        self.collection = self.client.get_or_create_collection("agri_docs")
+        self.embedding_function = get_embedding_function()
+
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            logger.warning("GROQ_API_KEY is not set; answers will only come from the offline cache")
+        self.groq_client = groq.Groq(api_key=api_key or "missing", timeout=30.0)
+
+        self.weather_api_key = os.getenv("WEATHER_API_KEY")
+
+        # Answer cache saved to disk so it survives restarts (used when the LLM is unreachable)
+        self._cache_lock = threading.Lock()
+        self.offline_cache = self._load_cache()
+
+    # ---------- offline cache ----------
+
+    def _load_cache(self) -> Dict[str, str]:
         try:
-            self.collection.add(
-                documents=texts,
-                embeddings=embeddings,
-                metadatas=metadatas,
-                ids=[f"doc_{i}" for i in range(len(texts))]
+            if CACHE_FILE.exists():
+                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                    return json.load(f)
+        except Exception as e:
+            logger.error(f"Could not load answer cache: {e}")
+        return {}
+
+    def _cache_get(self, key: str) -> Optional[str]:
+        return self.offline_cache.get(key)
+
+    def _cache_set(self, key: str, value: str) -> None:
+        with self._cache_lock:
+            self.offline_cache[key] = value
+            try:
+                CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+                tmp = CACHE_FILE.with_suffix(".tmp")
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.offline_cache, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, CACHE_FILE)
+            except Exception as e:
+                logger.error(f"Could not save answer cache: {e}")
+
+    # ---------- documents ----------
+
+    def store_documents(self, texts: List[str], embeddings: List, metadatas: List[Dict]) -> int:
+        """Store document chunks in ChromaDB. Returns the number of chunks stored."""
+        if not texts:
+            return 0
+        try:
+            ids = [_chunk_id(t, m) for t, m in zip(texts, metadatas)]
+            # Drop duplicates inside the same upload (identical chunks)
+            unique = {}
+            for i, chunk_id in enumerate(ids):
+                unique.setdefault(chunk_id, i)
+            idx = list(unique.values())
+            self.collection.upsert(
+                ids=[ids[i] for i in idx],
+                documents=[texts[i] for i in idx],
+                embeddings=[embeddings[i] for i in idx],
+                metadatas=[metadatas[i] or {"source": "unknown"} for i in idx],
             )
-            logger.info(f"Stored {len(texts)} document chunks in ChromaDB at data/processed/")
+            logger.info(f"Stored {len(idx)} document chunks in ChromaDB at {CHROMA_DIR}")
+            return len(idx)
         except Exception as e:
             logger.error(f"Error storing documents: {str(e)}")
             raise
@@ -54,117 +111,121 @@ class AgroDocRAG:
     def retrieve_context(self, query: str, top_k: int = 5) -> List[Dict]:
         """Retrieve relevant document chunks from ChromaDB."""
         try:
+            count = self.collection.count()
+            if count == 0:
+                return []
             query_embedding = self.embedding_function([query])[0]
-            results = self.collection.query(
-                query_embeddings=[query_embedding],
-                n_results=top_k
-            )
+            results = self.collection.query(query_embeddings=[query_embedding], n_results=min(top_k, count))
             return [
-                {"text": doc, "metadata": meta}
+                {"text": doc, "metadata": meta or {}}
                 for doc, meta in zip(results["documents"][0], results["metadatas"][0])
             ]
         except Exception as e:
             logger.error(f"Error retrieving context: {str(e)}")
             return []
 
+    # ---------- weather ----------
+
     def fetch_weather_data(self, location: str) -> Dict:
         """Fetch real-time weather data."""
+        if not self.weather_api_key:
+            return {"error": "WEATHER_API_KEY is not set"}
         try:
-            url = f"http://api.openweathermap.org/data/2.5/weather?q={location}&appid={self.weather_api_key}&units=metric"
-            response = requests.get(url)
+            response = requests.get(
+                "https://api.openweathermap.org/data/2.5/weather",
+                params={"q": location, "appid": self.weather_api_key, "units": "metric"},
+                timeout=10,
+            )
             response.raise_for_status()
             return response.json()
         except Exception as e:
             logger.error(f"Error fetching weather data: {str(e)}")
             return {"error": "Unable to fetch weather data"}
 
+    @staticmethod
+    def format_weather(location: str, data: Dict) -> str:
+        main = data.get("main", {})
+        desc = (data.get("weather") or [{}])[0].get("description", "unknown")
+        wind = data.get("wind", {}).get("speed")
+        parts = [f"Weather in {location}: {desc}", f"Temp: {main.get('temp')}°C"]
+        if main.get("humidity") is not None:
+            parts.append(f"Humidity: {main['humidity']}%")
+        if wind is not None:
+            parts.append(f"Wind: {wind} m/s")
+        return ", ".join(parts)
+
+    # ---------- LLM ----------
+
+    def _chat(self, system: str, user: str, max_tokens: int = 700) -> str:
+        model = self.config["llm_model"]
+        extra = {}
+        if "gpt-oss" in model and self.config.get("reasoning_effort"):
+            extra["reasoning_effort"] = self.config["reasoning_effort"]
+        response = self.groq_client.chat.completions.create(
+            model=model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            max_tokens=max_tokens,
+            temperature=0.3,
+            **extra,
+        )
+        return response.choices[0].message.content.strip()
+
     def generate_answer(self, query: str, context: List[Dict]) -> str:
-        """Generate an answer using Groq LLM."""
-        try:
-            context_text = "\n".join([item["text"] for item in context])
-            prompt = f"""
-            You are AgroDoc, a smart farmer assistant. Use the following context to answer the query accurately and concisely. If relevant, include agricultural insights or local weather advice.
-            Context: {context_text}
-            Query: {query}
-            Answer in clear, simple language suitable for low-tech farmers.
-            """
-            response = self.groq_client.chat.completions.create(
-                model=self.config["llm_model"],
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=500
-            )
-            answer = response.choices[0].message.content
-            # Cache answer for offline use
-            self.offline_cache[query] = answer
-            return answer
-        except Exception as e:
-            logger.error(f"Error generating answer: {str(e)}")
-            # Check offline cache
-            return self.offline_cache.get(query, "Sorry, I couldn't generate an answer. Please try again.")
+        """Generate an English answer using the Groq LLM."""
+        context_text = "\n\n".join(item["text"] for item in context) or "No documents found."
+        user = f"Context:\n{context_text}\n\nFarmer's question: {query}\n\nAnswer in English."
+        return self._chat(SYSTEM_PROMPT, user)
 
     def translate_answer(self, text: str, target_lang: str = "ur") -> str:
-        """Translate the answer to the target language."""
+        """Translate the answer with the LLM (keeps farming terms accurate). Falls back to the original text."""
+        if target_lang == "en" or not text:
+            return text
+        language = LANGUAGE_NAMES.get(target_lang)
+        if not language:
+            logger.warning(f"No translation available for language: {target_lang}")
+            return text
         try:
-            # If target language is English, no need to translate
-            if target_lang == "en":
-                return text
-                
-            # For other languages, use the appropriate translator
-            if target_lang in self.translators:
-                # The translate library has a character limit of 500
-                # Split the text into chunks of 400 characters to be safe
-                chunk_size = 400
-                chunks = [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
-                
-                # Translate each chunk and join them back together
-                translated_chunks = []
-                for chunk in chunks:
-                    translated_chunk = self.translators[target_lang].translate(chunk)
-                    translated_chunks.append(translated_chunk)
-                
-                return ''.join(translated_chunks)
-            else:
-                logger.warning(f"No translator available for language: {target_lang}")
-                return text
+            system = (
+                f"Translate the user's text into simple, natural {language} that a farmer can understand. "
+                "Keep numbers, units and crop names accurate. Output only the translation."
+            )
+            return self._chat(system, text, max_tokens=1200)
         except Exception as e:
             logger.error(f"Error translating answer: {str(e)}")
             return text
 
-    def process_query(self, query: str, location: str = None, target_lang: str = "ur") -> Dict:
-        """Process a farmer's query, retrieve context, generate answer, and translate."""
-        try:
-            # Check offline cache first
-            if query in self.offline_cache and not location:
-                answer = self.offline_cache[query]
-                translated_answer = self.translate_answer(answer, target_lang)
-                return {
-                    "answer": answer,
-                    "translated_answer": translated_answer,
-                    "context": [{"text": "Cached answer", "metadata": {"source": "offline_cache"}}]
-                }
-            
-            # Retrieve context
-            context = self.retrieve_context(query)
-            
-            # Fetch weather data if location provided
-            if location:
-                weather_info = self.fetch_weather_data(location)
-                if weather_info and "error" not in weather_info:
-                    weather_context = f"Weather in {location}: {weather_info['weather'][0]['description']}, Temp: {weather_info['main']['temp']}°C"
-                    context.append({"text": weather_context, "metadata": {"source": "weather_api"}})
-            
-            # Generate and translate answer
-            answer = self.generate_answer(query, context)
-            translated_answer = self.translate_answer(answer, target_lang)
-            
-            return {
-                "answer": answer,
-                "translated_answer": translated_answer,
-                "context": context
-            }
-        except Exception as e:
-            logger.error(f"Error processing query: {str(e)}")
-            return {"error": "Failed to process query"}
+    # ---------- main flow ----------
 
-if __name__ == "__main__":
-    rag = AgroDocRAG()
+    def process_query(self, query: str, location: str = None, target_lang: str = "ur") -> Dict:
+        """Retrieve context, generate an answer and translate it."""
+        cache_key = _normalize(query)
+        context = self.retrieve_context(query)
+
+        if location:
+            weather_info = self.fetch_weather_data(location)
+            if "error" not in weather_info:
+                context.append({
+                    "text": self.format_weather(location, weather_info),
+                    "metadata": {"source": "weather_api"},
+                })
+
+        try:
+            answer = self.generate_answer(query, context)
+            if not location:
+                self._cache_set(cache_key, answer)
+        except Exception as e:
+            logger.error(f"Error generating answer: {str(e)}")
+            cached = self._cache_get(cache_key)
+            if cached is None:
+                return {"error": self.config["error_messages"].get(target_lang, self.config["error_messages"]["en"])["no_answer"]}
+            answer = cached
+            context = [{"text": "Saved answer (offline)", "metadata": {"source": "offline_cache"}}]
+
+        translated_key = f"{cache_key}::{target_lang}"
+        if context and context[0]["metadata"].get("source") == "offline_cache":
+            translated_answer = self._cache_get(translated_key) or answer
+        else:
+            translated_answer = self.translate_answer(answer, target_lang)
+            if not location and target_lang != "en" and translated_answer != answer:
+                self._cache_set(translated_key, translated_answer)
+        return {"answer": answer, "translated_answer": translated_answer, "context": context}

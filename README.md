@@ -22,10 +22,10 @@
 | ------------- | ---------------------------------------------------- |
 | **Frontend**  | Streamlit (for intuitive web-based interface)        |
 | **Backend**   | Flask (API handling and RAG logic)                   |
-| **LLM**       | Groq's Llama3-8b-8192 model                          |
+| **LLM**       | Groq: openai/gpt-oss-120b (configurable)             |
 | **Embedding** | HuggingFace: `paraphrase-multilingual-MiniLM-L12-v2` |
 | **Vector DB** | ChromaDB (document retrieval and storage)            |
-| **APIs**      | OpenWeatherMap (weather) + Google Translate (Urdu)   |
+| **APIs**      | OpenWeatherMap (weather); Urdu translation via LLM   |
 
 ---
 
@@ -59,12 +59,19 @@
    ```
 
 4. **Configure environment variables**
-   Create a `.env` file in the root directory:
+   Copy `.env.example` to `.env` and fill in your keys:
 
    ```env
    GROQ_API_KEY="your_groq_api_key"
    WEATHER_API_KEY="your_openweathermap_api_key"
+   ADMIN_API_KEY="a_long_random_secret"   # required to upload documents
    BACKEND_URL="http://localhost:5000"
+   ```
+
+5. **(Optional) Load the documents in `data/raw/`**
+
+   ```bash
+   python -m backend.seed
    ```
 
 ---
@@ -92,7 +99,7 @@ Then open [http://localhost:8501](http://localhost:8501) in your browser.
 | Method | Endpoint  | Description                           |
 | ------ | --------- | ------------------------------------- |
 | GET    | `/health` | Health check for backend service      |
-| POST   | `/ingest` | Ingest new documents into ChromaDB    |
+| POST   | `/ingest` | Ingest new documents into ChromaDB (needs `X-API-Key` header) |
 | POST   | `/query`  | Get an AI-generated answer to a query |
 
 ### Sample Request (Query)
@@ -113,16 +120,19 @@ Then open [http://localhost:8501](http://localhost:8501) in your browser.
 agrodoc/
 │
 ├── backend/
-│   ├── __init__.py
-│   ├── main.py
-│   ├── rag.py
-│   └── embedding.py
-│
+│   ├── config.py       # paths, config.yaml and env settings
+│   ├── main.py         # Flask API
+│   ├── rag.py          # retrieval, LLM, translation, weather, offline cache
+│   ├── embeddings.py
+│   ├── preprocess.py   # PDF/text parsing and chunking
+│   └── seed.py         # load data/raw/ into the knowledge base
 ├── frontend/
-│   └── app.py
-│
+│   └── app.py          # Streamlit UI
+├── config/config.yaml
+├── data/raw/           # source documents
+├── data/processed/     # ChromaDB vector store
 ├── requirements.txt
-├── .env
+├── .env.example
 └── README.md
 ```
 
