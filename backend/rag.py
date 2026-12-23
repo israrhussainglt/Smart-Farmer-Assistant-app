@@ -71,17 +71,26 @@ class AgroDocRAG:
     def _cache_get(self, key: str) -> Optional[str]:
         return self.offline_cache.get(key)
 
+    def _save_cache(self) -> None:
+        """Write the cache to disk. Call while holding self._cache_lock."""
+        try:
+            CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = CACHE_FILE.with_suffix(".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.offline_cache, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, CACHE_FILE)
+        except Exception as e:
+            logger.error(f"Could not save answer cache: {e}")
+
     def _cache_set(self, key: str, value: str) -> None:
         with self._cache_lock:
             self.offline_cache[key] = value
-            try:
-                CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-                tmp = CACHE_FILE.with_suffix(".tmp")
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.offline_cache, f, ensure_ascii=False, indent=1)
-                os.replace(tmp, CACHE_FILE)
-            except Exception as e:
-                logger.error(f"Could not save answer cache: {e}")
+            self._save_cache()
+
+    def _cache_clear(self) -> None:
+        with self._cache_lock:
+            self.offline_cache.clear()
+            self._save_cache()
 
     # ---------- documents ----------
 
@@ -108,14 +117,36 @@ class AgroDocRAG:
             logger.error(f"Error storing documents: {str(e)}")
             raise
 
-    def retrieve_context(self, query: str, top_k: int = 5) -> List[Dict]:
-        """Retrieve relevant document chunks from ChromaDB."""
+    def list_sources(self) -> List[Dict]:
+        """All document names in the knowledge base with their chunk counts."""
+        counts: Dict[str, int] = {}
+        metadatas = self.collection.get(include=["metadatas"])["metadatas"] or []
+        for meta in metadatas:
+            name = (meta or {}).get("source", "unknown")
+            counts[name] = counts.get(name, 0) + 1
+        return [{"source": name, "chunks": n} for name, n in sorted(counts.items())]
+
+    def delete_source(self, source: str) -> int:
+        """Delete all chunks of one document. Returns how many were removed."""
+        ids = self.collection.get(where={"source": source}, include=[])["ids"]
+        if ids:
+            self.collection.delete(ids=ids)
+            # Cached answers may quote the deleted document, so drop them
+            self._cache_clear()
+            logger.info(f"Deleted {len(ids)} chunks of {source}")
+        return len(ids)
+
+    def retrieve_context(self, query: str, top_k: int = 5, source: Optional[str] = None) -> List[Dict]:
+        """Retrieve relevant document chunks from ChromaDB, optionally only from one document."""
         try:
             count = self.collection.count()
             if count == 0:
                 return []
             query_embedding = self.embedding_function([query])[0]
-            results = self.collection.query(query_embeddings=[query_embedding], n_results=min(top_k, count))
+            kwargs = {"where": {"source": source}} if source else {}
+            results = self.collection.query(
+                query_embeddings=[query_embedding], n_results=min(top_k, count), **kwargs
+            )
             return [
                 {"text": doc, "metadata": meta or {}}
                 for doc, meta in zip(results["documents"][0], results["metadatas"][0])
@@ -196,10 +227,12 @@ class AgroDocRAG:
 
     # ---------- main flow ----------
 
-    def process_query(self, query: str, location: str = None, target_lang: str = "ur") -> Dict:
+    def process_query(self, query: str, location: str = None, target_lang: str = "ur",
+                      source: Optional[str] = None) -> Dict:
         """Retrieve context, generate an answer and translate it."""
-        cache_key = _normalize(query)
-        context = self.retrieve_context(query)
+        # Answers depend on which document was searched, so the cache key includes it
+        cache_key = _normalize(query) + (f"@@{source}" if source else "")
+        context = self.retrieve_context(query, source=source)
 
         if location:
             weather_info = self.fetch_weather_data(location)

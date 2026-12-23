@@ -2,6 +2,8 @@ embedding_model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 llm_model: "openai/gpt-oss-120b"
 # Used only by reasoning models (gpt-oss): low = fastest
 reasoning_effort: "low"
+# Speech-to-text model (Groq Whisper)
+stt_model: "whisper-large-v3"
 languages:
   en: "English"
   ur: "Urdu"

@@ -9,7 +9,9 @@
 ## 🚀 Features
 
 * 🌐 **Multilingual Support** — Ask questions in English or Urdu
-* 📄 **PDF Document Ingestion** — Upload agricultural manuals or research papers
+* 🎤 **Voice Questions** — Speak your question in Urdu or English (Groq Whisper)
+* 🔊 **Listen to Answers** — Answers read aloud in Urdu or English (gTTS)
+* 📄 **PDF Document Ingestion** — Upload agricultural manuals from the main page and ask questions about a chosen document
 * ☁️ **Weather Integration** — Real-time, location-specific weather data
 * 🔌 **Offline Support** — Basic functionalities available without internet
 * 🧑‍🌾 **User-Centric Design** — Simple UI built with non-technical users in mind
@@ -26,6 +28,7 @@
 | **Embedding** | HuggingFace: `paraphrase-multilingual-MiniLM-L12-v2` |
 | **Vector DB** | ChromaDB (document retrieval and storage)            |
 | **APIs**      | OpenWeatherMap (weather); Urdu translation via LLM   |
+| **Voice**     | Groq Whisper (speech-to-text), gTTS (text-to-speech) |
 
 ---
 
@@ -64,7 +67,8 @@
    ```env
    GROQ_API_KEY="your_groq_api_key"
    WEATHER_API_KEY="your_openweathermap_api_key"
-   ADMIN_API_KEY="a_long_random_secret"   # required to upload documents
+   UPLOAD_REQUIRES_KEY=0                  # 1 = uploaders must enter ADMIN_API_KEY
+   ADMIN_API_KEY="a_long_random_secret"
    BACKEND_URL="http://localhost:5000"
    ```
 
@@ -99,8 +103,12 @@ Then open [http://localhost:8501](http://localhost:8501) in your browser.
 | Method | Endpoint  | Description                           |
 | ------ | --------- | ------------------------------------- |
 | GET    | `/health` | Health check for backend service      |
-| POST   | `/ingest` | Ingest new documents into ChromaDB (needs `X-API-Key` header) |
-| POST   | `/query`  | Get an AI-generated answer to a query |
+| POST   | `/ingest` | Ingest new documents into ChromaDB (`X-API-Key` header if `UPLOAD_REQUIRES_KEY=1`) |
+| GET    | `/documents` | List uploaded documents and their chunk counts |
+| POST   | `/documents/delete` | `{"source": "file name"}` → remove a document |
+| POST   | `/query`  | Get an AI-generated answer (optional `source` = answer from one document) |
+| POST   | `/transcribe` | Voice recording (`audio` file, `language`) → text |
+| POST   | `/speak`  | `{"text", "lang"}` → MP3 audio of the text |
 
 ### Sample Request (Query)
 
