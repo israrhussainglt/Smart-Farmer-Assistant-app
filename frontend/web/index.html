@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgroDoc</title>
+  <meta name="description" content="AgroDoc: answers to farming questions in Urdu and English, grounded in agricultural documents.">
+  <link rel="icon" type="image/png" href="/assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <a class="skip" href="#question" data-i18n="skip">Skip to the question box</a>
+
+  <div class="shell">
+    <!-- ============ Sidebar: brand, documents, language ============ -->
+    <aside class="sidebar" aria-label="Documents">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 30V9"/><path d="M16 13c-4-1-6-4-6-8 4 1 6 4 6 8Z"/><path d="M16 13c4-1 6-4 6-8-4 1-6 4-6 8Z"/>
+          <path d="M16 20c-4-1-6-4-6-8 4 1 6 4 6 8Z"/><path d="M16 20c4-1 6-4 6-8-4 1-6 4-6 8Z"/>
+          <path d="M16 27c-4-1-6-4-6-8 4 1 6 4 6 8Z"/><path d="M16 27c4-1 6-4 6-8-4 1-6 4-6 8Z"/>
+        </svg>
+        <div>
+          <div class="brand-name">AgroDoc</div>
+          <div class="brand-tag" data-i18n="tagline">Farming answers from trusted documents</div>
+        </div>
+      </div>
+
+      <section class="side-section">
+        <h2 class="side-title" data-i18n="docsTitle">Documents</h2>
+        <p class="side-note" data-i18n="docsNote">Choose where answers come from.</p>
+        <ul class="doc-list" id="doc-list" role="radiogroup" data-i18n-label="answerFrom"></ul>
+
+        <input type="file" id="file-input" accept=".pdf,.txt,application/pdf,text/plain" class="visually-hidden">
+        <label for="file-input" class="add-doc" id="upload-label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-i18n="uploadBtn">Add a document</span>
+        </label>
+        <p class="side-help" data-i18n="uploadHelp">PDF or text file, up to 20 MB.</p>
+        <div class="key-field" id="key-field" hidden>
+          <label for="upload-key" data-i18n="keyLabel">Upload key</label>
+          <input type="password" id="upload-key" autocomplete="off">
+        </div>
+        <div class="upload-status" id="upload-status" role="status"></div>
+      </section>
+
+      <div class="side-foot">
+        <div class="lang-switch" role="group" data-i18n-label="language">
+          <button type="button" data-lang="ur" class="lang-opt">اردو</button>
+          <button type="button" data-lang="en" class="lang-opt">English</button>
+        </div>
+        <button class="text-btn" id="clear-chat" type="button" data-i18n="clearChat">Clear conversation</button>
+      </div>
+    </aside>
+
+    <!-- ============ Workspace: the conversation ============ -->
+    <main class="workspace" id="workspace">
+      <header class="work-head">
+        <h1 class="work-title" data-i18n="askTitle">Ask AgroDoc</h1>
+        <button class="source-chip" id="source-chip" type="button" data-i18n-label="changeSource">
+          <span class="swatch" id="source-swatch" aria-hidden="true"></span>
+          <span id="source-label"></span>
+        </button>
+      </header>
+
+      <div class="conversation" id="conversation" aria-live="polite">
+        <section class="empty" id="empty">
+          <p class="empty-lead" data-i18n="emptyLead">Ask a question about crops, soil, water or weather. Speak it or type it.</p>
+          <h2 class="empty-sub" data-i18n="tryTitle">Try one of these</h2>
+          <ul class="prompts" id="prompts"></ul>
+        </section>
+        <ol class="thread" id="thread"></ol>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <label class="visually-hidden" for="question" data-i18n="inputLabel">Your question</label>
+        <textarea id="question" rows="1" maxlength="1000" data-i18n-placeholder="inputPlaceholder"></textarea>
+        <div class="composer-actions">
+          <span class="rec-status" id="rec-status" role="status"></span>
+          <button class="text-btn" id="rec-cancel" type="button" data-i18n="cancel" hidden>Cancel</button>
+          <button class="mic" id="mic" type="button" data-i18n-label="micStart">
+            <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+            <svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          </button>
+          <button class="ask-btn" id="ask-btn" type="submit" data-i18n="ask">Ask</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- ============ Context panel: weather, knowledge base, sources ============ -->
+    <aside class="context" aria-label="Context">
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="weatherTitle">Weather</h2>
+        <form class="city-form" id="city-form">
+          <label class="visually-hidden" for="city" data-i18n="cityLabel">City</label>
+          <input id="city" type="text" maxlength="60" data-i18n-placeholder="cityPlaceholder">
+          <button type="submit" class="small-btn" data-i18n="show">Show</button>
+        </form>
+        <div class="weather" id="weather"></div>
+        <p class="panel-note" data-i18n="weatherNote">Answers include this city's weather.</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="kbTitle">Knowledge base</h2>
+        <dl class="stats">
+          <div><dt data-i18n="statDocs">Documents</dt><dd id="stat-docs">–</dd></div>
+          <div><dt data-i18n="statParts">Searchable parts</dt><dd id="stat-parts">–</dd></div>
+          <div><dt data-i18n="statModel">AI model</dt><dd id="stat-model" class="stat-model">–</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel panel-grow">
+        <h2 class="panel-title" data-i18n="sourcesTitle">Sources of the latest answer</h2>
+        <ul class="source-list" id="source-list"></ul>
+        <p class="panel-note" id="sources-empty" data-i18n="sourcesEmpty">Ask a question to see which documents the answer used.</p>
+      </section>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

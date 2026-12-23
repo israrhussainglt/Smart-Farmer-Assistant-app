@@ -1,19 +1,18 @@
 @echo off
-REM Double-click this file to start AgroDoc (backend + frontend).
+REM Double-click this file to start AgroDoc. One server runs the API and the website.
 cd /d "%~dp0"
 
-echo Starting AgroDoc backend...
-start "AgroDoc Backend" cmd /k python backend/main.py
+echo Starting AgroDoc...
+start "AgroDoc Server" cmd /k python backend/main.py
 
-echo Waiting for the backend to load the AI model...
+echo Waiting for the AI model to load (about 10-25 seconds)...
 :wait
 timeout /t 3 /nobreak >nul
 curl -s http://127.0.0.1:5000/health >nul 2>&1 || goto wait
 
-echo Starting AgroDoc frontend...
-start "AgroDoc Frontend" cmd /k python -m streamlit run frontend/app.py
-
+start "" http://localhost:5000
 echo.
-echo AgroDoc is starting. Your browser will open at http://localhost:8501
-echo To stop it, close the "AgroDoc Backend" and "AgroDoc Frontend" windows.
+echo AgroDoc is running at http://localhost:5000
+echo To stop it, close the "AgroDoc Server" window.
+echo (The old Streamlit screen still works: python -m streamlit run frontend/app.py)
 timeout /t 5 >nul

@@ -4,6 +4,26 @@ Why AgroDoc is built the way it is. Newest first. Each entry: context, decision,
 
 ---
 
+## D-012 · Professional web dashboard served by Flask, replacing Streamlit as the main UI (2026-12-23)
+**Context.** The owner wanted a more professional website design. Streamlit limits layout and styling,
+and running two servers (Flask + Streamlit) costs memory on a low-RAM machine.
+
+**Decision.**
+- New hand-built dashboard in `frontend/web/` (plain HTML/CSS/JS, no build step), served by Flask at `/`.
+- Three columns: documents sidebar (choose "Answer from", add a document, language switch), conversation
+  (example questions, voice mic, Listen, copy), context panel (weather, knowledge base stats, sources of the
+  latest answer with page and passage). Urdu mirrors right-to-left; English left-to-right.
+- Fonts: Public Sans (English), Noto Nastaliq Urdu. Palette: crop green, mustard accent, lime-wash, soil.
+- New `GET /weather?city=` endpoint for the weather panel.
+- Conversation, language, document choice and city are kept in the browser (localStorage).
+
+**Alternatives.** Restyle Streamlit (rejected: limited control); a phone-only PWA (rejected by the owner,
+who wants a desktop website).
+**Consequences.** One process instead of two. Streamlit stays as a fallback. Fonts load from Google Fonts
+(system fonts are used when offline).
+
+---
+
 ## D-011 · Faster spoken answers: fewer, parallel TTS requests + background preparation + shorter answers (2026-12-23)
 **Context.** "Listen" took 25–146 s. gTTS splits text at every comma and sends one request per piece, one
 after another (a 1000-character Urdu answer = 54 requests at ~2.7 s each on our connection).

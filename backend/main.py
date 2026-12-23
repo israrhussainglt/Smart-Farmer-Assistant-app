@@ -1,6 +1,7 @@
 import base64
 import hmac
 import logging
+import mimetypes
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -10,9 +11,9 @@ from pathlib import Path
 # Allow both `python backend/main.py` and `python -m backend.main`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from flask import Flask, Response, jsonify, request  # noqa: E402
+from flask import Flask, Response, jsonify, request, send_from_directory  # noqa: E402
 
-from backend.config import get_config  # noqa: E402  (also loads .env)
+from backend.config import ROOT_DIR, get_config  # noqa: E402  (also loads .env)
 from backend.embeddings import generate_embeddings  # noqa: E402
 from backend.preprocess import preprocess_documents  # noqa: E402
 from backend.rag import AgroDocRAG  # noqa: E402
@@ -33,7 +34,11 @@ ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 # Off by default so anyone using the app can upload. Turn on (1) before putting the app on the public internet.
 UPLOAD_REQUIRES_KEY = os.getenv("UPLOAD_REQUIRES_KEY", "0") == "1"
 
-app = Flask(__name__)
+# The farmer-facing web app (frontend/web) is served by this same server: one process instead of two
+WEB_DIR = ROOT_DIR / "frontend" / "web"
+mimetypes.add_type("application/javascript", ".js")
+
+app = Flask(__name__, static_folder=str(WEB_DIR), static_url_path="")
 # base64 makes uploads ~33% bigger
 app.config["MAX_CONTENT_LENGTH"] = int(MAX_UPLOAD_MB * 1.4 * 1024 * 1024)
 rag = AgroDocRAG()
@@ -66,6 +71,43 @@ def require_admin(view):
 @app.errorhandler(413)
 def too_large(_):
     return jsonify({"error": f"File too large (max {MAX_UPLOAD_MB} MB)"}), 413
+
+
+@app.route("/", methods=["GET"])
+def web_app():
+    """The mobile web app."""
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.after_request
+def no_stale_app(response):
+    # Always check for a fresh page and service worker, so farmers get updates
+    if request.path == "/" or request.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/weather", methods=["GET"])
+def weather():
+    """Current weather for a city, for the dashboard's weather panel. Query: ?city=Lahore"""
+    city = (request.args.get("city") or "").strip()
+    if not city:
+        return jsonify({"error": "city is required"}), 400
+    if not rag.weather_api_key:
+        return jsonify({"error": "Weather is not set up: add WEATHER_API_KEY to .env"}), 503
+    data = rag.fetch_weather_data(city)
+    if "error" in data:
+        return jsonify({"error": "Weather unavailable. Check the city name and the WEATHER_API_KEY."}), 502
+    main = data.get("main", {})
+    return jsonify({
+        "city": data.get("name", city),
+        "description": (data.get("weather") or [{}])[0].get("description", ""),
+        "icon": (data.get("weather") or [{}])[0].get("icon", ""),
+        "temp": main.get("temp"),
+        "feels_like": main.get("feels_like"),
+        "humidity": main.get("humidity"),
+        "wind": (data.get("wind") or {}).get("speed"),
+    }), 200
 
 
 @app.route("/health", methods=["GET"])

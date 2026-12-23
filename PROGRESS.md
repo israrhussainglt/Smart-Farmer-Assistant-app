@@ -9,12 +9,21 @@ Last updated: 2026-12-23
 | Document upload (PDF/TXT) | ✅ On the main page, open by default (key optional, D-010) |
 | Answer from one chosen document | ✅ Working for typed and voice questions |
 | Offline answer cache | ✅ Working (tested with a simulated LLM failure) |
-| Weather in answers | ⚠️ Code works, but **`WEATHER_API_KEY` is invalid** (83 chars; real keys are 32) |
+| Weather in answers + weather panel | ✅ Working (key fixed; tested Lahore) |
+| Professional web dashboard | ✅ `frontend/web/`, served at http://localhost:5000 (D-012) |
 | Voice Q&A (Urdu + English) | ✅ Built and tested (see below) |
 | Automated tests / CI | ❌ Not started |
 | Deployment (Hugging Face Space) | ⚠️ Needs `GROQ_API_KEY`, `WEATHER_API_KEY`, `ADMIN_API_KEY` secrets set |
 
 ## Done
+### 2026-12-23 · Professional web dashboard (D-012)
+- New three-column dashboard in `frontend/web/`: documents sidebar, conversation with voice mic, Listen and copy,
+  context panel with weather, knowledge base stats and sources (document, page, passage) of the latest answer
+- Urdu right-to-left / English left-to-right switch; conversation and settings kept in the browser
+- Flask now serves the website at `/`; new `GET /weather?city=` endpoint; `start_app.bat` opens http://localhost:5000
+- Tested in the browser: Urdu answer ~8 s with weather, English answer 2.2 s, Listen 0.2 s, no console errors
+- Not tested yet: recording with a real microphone in the new page, uploading a file from the new page
+
 ### 2026-12-22 · Stabilisation (commits `3fc013c`, `fcd0bba`)
 - Fixed startup crash with LangChain 1.x (new `langchain_text_splitters` / `langchain_core` imports)
 - Fixed new uploads never being saved (content-hash IDs + upsert)

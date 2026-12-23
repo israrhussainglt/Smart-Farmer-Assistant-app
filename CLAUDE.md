@@ -1,7 +1,7 @@
 # CLAUDE.md — AgroDoc project guide
 
 Guide for Claude (and any developer) working on this repo. Read this first, then
-[PROGRESS.md](PROGRESS.md) for current status and [DECISIONS.md](DECISIONS.md) for why things are the way they are.
+[ARCHITECTURE.md](ARCHITECTURE.md) for how the parts fit together, [PROGRESS.md](PROGRESS.md) for current status and [DECISIONS.md](DECISIONS.md) for why things are the way they are.
 
 ## What this is
 **AgroDoc** is an AI farming assistant for low-tech farmers in Pakistan. Farmers ask crop, soil
@@ -13,7 +13,8 @@ ability. Every feature should be judged by: *can this farmer use it?*
 
 ## Architecture
 ```
-Streamlit UI (frontend/app.py)  --HTTP JSON-->  Flask API (backend/main.py)
+Web dashboard (frontend/web, served by Flask at /)  --HTTP JSON-->  Flask API (backend/main.py)
+(old Streamlit UI frontend/app.py still works as a fallback)
                                                    |
                                                    v
                                           AgroDocRAG (backend/rag.py)
@@ -23,20 +24,21 @@ Streamlit UI (frontend/app.py)  --HTTP JSON-->  Flask API (backend/main.py)
 | File | Role |
 |---|---|
 | `backend/config.py` | Project paths, loads `config/config.yaml` and `.env`. Always import settings from here |
-| `backend/main.py` | Flask API: `/health`, `/query`, `/ingest`, `/documents`, `/transcribe`, `/speak` |
+| `backend/main.py` | Flask API and website: `/` (web app), `/health`, `/query`, `/ingest`, `/documents`, `/transcribe`, `/speak`, `/weather` |
 | `backend/rag.py` | Retrieval, LLM calls (`_chat`), Urdu translation, weather, on-disk offline cache |
 | `backend/embeddings.py` | Embedding model, loaded once (`get_embedding_function`) |
 | `backend/preprocess.py` | PDF/text parsing (pypdf) and chunking |
 | `backend/seed.py` | Loads all files in `data/raw/` into ChromaDB |
-| `frontend/app.py` | Streamlit UI: 1. upload a document, 2. ask (text or voice), "Answer from" document selector |
+| `frontend/web/` | Main web dashboard (index.html, assets/app.css, assets/app.js): documents sidebar, chat with voice and Listen, weather, knowledge base and sources panel. Urdu RTL / English |
+| `frontend/app.py` | Old Streamlit UI (fallback) |
 | `backend/voice.py` | Speech-to-text (Groq Whisper) and text-to-speech (gTTS) |
 | `config/config.yaml` | Model names, languages, error messages |
 | `start_app.bat` | Double-click launcher for Windows |
 
 ## Running
 ```powershell
-python backend/main.py                     # API on :5000 (wait ~10-25s for model load)
-python -m streamlit run frontend/app.py    # UI on :8501
+python backend/main.py                     # API + website on http://localhost:5000 (wait ~10-25s for model load)
+python -m streamlit run frontend/app.py    # old Streamlit UI on :8501 (optional)
 python -m backend.seed                     # (re)load documents from data/raw/
 ```
 Or double-click `start_app.bat`. Secrets go in `.env` (copy from `.env.example`); never commit `.env`.

@@ -2,6 +2,8 @@
 
 # 🌾 AgroDoc: Smart Farmer Assistant
 
+> How it is built: see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 **AgroDoc** is a multilingual AI-powered assistant designed to support low-tech farmers by answering crop, soil, and weather-related queries. Using cutting-edge **Retrieval-Augmented Generation (RAG)**, AgroDoc provides context-aware responses based on trusted agricultural documents and real-time weather data, in **English** or **Urdu**.
 
 ---
@@ -22,7 +24,7 @@
 
 | Layer         | Technology                                           |
 | ------------- | ---------------------------------------------------- |
-| **Frontend**  | Streamlit (for intuitive web-based interface)        |
+| **Frontend**  | Web dashboard (HTML/CSS/JS served by Flask); Streamlit fallback |
 | **Backend**   | Flask (API handling and RAG logic)                   |
 | **LLM**       | Groq: openai/gpt-oss-120b (configurable)             |
 | **Embedding** | HuggingFace: `paraphrase-multilingual-MiniLM-L12-v2` |
@@ -91,7 +93,8 @@ python backend/main.py
 ### Start the Frontend (in another terminal)
 
 ```bash
-streamlit run frontend/app.py
+python backend/main.py   # then open http://localhost:5000
+# optional old UI: streamlit run frontend/app.py
 ```
 
 Then open [http://localhost:8501](http://localhost:8501) in your browser.
@@ -135,7 +138,8 @@ agrodoc/
 │   ├── preprocess.py   # PDF/text parsing and chunking
 │   └── seed.py         # load data/raw/ into the knowledge base
 ├── frontend/
-│   └── app.py          # Streamlit UI
+│   ├── web/            # Web dashboard (index.html, assets/app.css, assets/app.js)
+│   └── app.py          # Old Streamlit UI (fallback)
 ├── config/config.yaml
 ├── data/raw/           # source documents
 ├── data/processed/     # ChromaDB vector store
