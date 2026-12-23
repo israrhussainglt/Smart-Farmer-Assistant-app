@@ -10,12 +10,29 @@ Last updated: 2026-12-23
 | Answer from one chosen document | ✅ Working for typed and voice questions |
 | Offline answer cache | ✅ Working (tested with a simulated LLM failure) |
 | Weather in answers + weather panel | ✅ Working (key fixed; tested Lahore) |
-| Professional web dashboard | ✅ `frontend/web/`, served at http://localhost:5000 (D-012) |
+| Website (React + TypeScript) | ✅ `frontend/react/`, served at http://localhost:5000 (D-012, D-013) |
+| 5-day forecast + farming alerts | ✅ `/forecast`, shown in the weather panel |
+| Several saved conversations, delete document, dark mode | ✅ In the React site |
 | Voice Q&A (Urdu + English) | ✅ Built and tested (see below) |
 | Automated tests / CI | ❌ Not started |
 | Deployment (Hugging Face Space) | ⚠️ Needs `GROQ_API_KEY`, `WEATHER_API_KEY`, `ADMIN_API_KEY` secrets set |
 
 ## Done
+### 2026-12-23 · React website (D-013)
+- Rebuilt the website in React 19 + TypeScript + Vite (`frontend/react/`); Flask serves the build in `dist/`
+- New: conversations list (save, reopen, delete), delete document with confirm, 5-day forecast tab with
+  rain/heat/frost/wind farming alerts (`GET /forecast`), dark mode (follows the computer, switch in sidebar)
+- Tested in the browser:
+  - Urdu answer 5 s, English 1.6 s, Listen 0.2 s
+  - Forecast showed rain alerts for Lahore (Fri, Sat)
+  - Conversations reopen correctly; dark mode works
+  - Delete-confirm works ("No" keeps the document); `/documents/delete` gives 404 for unknown names
+  - No console errors
+- Not tested yet:
+  - Real microphone recording in the new site
+  - Uploading a file
+  - Actually deleting a document (not done, to protect the real knowledge base)
+
 ### 2026-12-23 · Professional web dashboard (D-012)
 - New three-column dashboard in `frontend/web/`: documents sidebar, conversation with voice mic, Listen and copy,
   context panel with weather, knowledge base stats and sources (document, page, passage) of the latest answer

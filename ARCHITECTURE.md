@@ -13,15 +13,15 @@ AgroDoc is **one Python server** (Flask) that does two jobs:
 
 ```
  ┌──────────────────────────── Browser (farmer / user) ────────────────────────────┐
- │  Web dashboard  frontend/web/  (index.html + assets/app.css + assets/app.js)     │
- │  Documents sidebar │ Conversation (text, mic, Listen) │ Weather · KB · Sources    │
- │  Keeps chat, language, chosen document and city in localStorage                   │
+ │  React website  frontend/react/  (built to frontend/react/dist by Vite)          │
+ │  Sidebar: documents + conversations │ Chat (text, mic, Listen) │ Weather · KB · Sources │
+ │  Keeps conversations, language, theme, chosen document and city in localStorage  │
  └───────────────┬──────────────────────────────────────────────────────────────────┘
                  │  HTTP + JSON  (same origin, no CORS needed)
  ┌───────────────▼──────────────────────────────────────────────────────────────────┐
  │  Flask server  backend/main.py   (port 5000)                                     │
  │   /  (website)   /health  /documents  /documents/delete  /ingest                 │
- │   /query  /transcribe  /speak  /weather                                          │
+ │   /query  /transcribe  /speak  /weather  /forecast                               │
  └──┬──────────────────┬───────────────────┬──────────────────────┬─────────────────┘
     │                  │                   │                      │
  ┌──▼──────────┐  ┌────▼────────────┐ ┌────▼───────────────┐ ┌────▼───────────────┐
@@ -37,8 +37,9 @@ AgroDoc is **one Python server** (Flask) that does two jobs:
     └──────► OpenWeatherMap                          └──► Google Translate TTS (gTTS)
 ```
 
-The old **Streamlit UI** (`frontend/app.py`, port 8501) still works. It calls the same API over HTTP,
-but it is only a fallback now.
+Flask serves `frontend/react/dist` when it exists. If it doesn't, Flask falls back to the older
+plain-JavaScript page in `frontend/web/`. The old **Streamlit UI** (`frontend/app.py`, port 8501)
+also still works. It calls the same API over HTTP, but it is only a fallback now.
 
 ---
 
@@ -55,9 +56,16 @@ Smart-Farmer-Assistant-app/
 │   ├── config.py        ROOT_DIR, CHROMA_DIR, CACHE_FILE, loads .env and config/config.yaml
 │   └── seed.py          `python -m backend.seed`: loads every file in data/raw/ into ChromaDB
 ├── frontend/
-│   ├── web/             Main website (served by Flask)
-│   │   ├── index.html
-│   │   └── assets/      app.css, app.js, icon-192.png
+│   ├── react/           Main website: React 19 + TypeScript + Vite
+│   │   ├── src/
+│   │   │   ├── App.tsx          State and data flow: conversations, documents, weather, asking
+│   │   │   ├── components/      Sidebar, Conversation, Composer, ContextPanel, Markdown, Icons
+│   │   │   ├── hooks/           useLocalStorage, useRecorder (mic), useSpeech (Listen)
+│   │   │   ├── lib/             api.ts (all server calls), i18n.ts (Urdu/English text), types.ts, format.ts
+│   │   │   └── styles.css       Design tokens (light + dark) and layout
+│   │   ├── dist/        Production build that Flask serves (committed, so Node is not needed to run)
+│   │   └── package.json, vite.config.ts, tsconfig.json
+│   ├── web/             Older plain-JS website (fallback if dist/ is missing)
 │   └── app.py           Old Streamlit UI (fallback)
 ├── config/config.yaml   Model names, languages, error messages (no secrets)
 ├── data/
@@ -72,29 +80,35 @@ Smart-Farmer-Assistant-app/
 
 ## 3. Components
 
-### 3.1 Website — `frontend/web/`
-Plain HTML/CSS/JavaScript, no build step and no framework.
+### 3.1 Website — `frontend/react/`
+React 19 + TypeScript, built with Vite. No UI library: the components and CSS are our own.
 
-| Area | What it does | API used |
+| Component | What it does | API used |
 |---|---|---|
-| Documents sidebar | Pick "Answer from" (all or one document), add a PDF/TXT, switch اردو / English, clear chat | `/documents`, `/ingest` |
-| Conversation | Example questions, typed question, mic recording, answer with Listen and Copy | `/query`, `/transcribe`, `/speak` |
-| Weather panel | Current weather for the saved city; the city is also sent with each question | `/weather` |
-| Knowledge base panel | Number of documents, searchable parts, AI model | `/health`, `/documents` |
-| Sources panel | Which documents/passages the latest answer used | (from `/query` response) |
+| `Sidebar` | New conversation button. **Documents** tab: pick "Answer from", add a PDF/TXT, delete a document (with confirm). **Conversations** tab: saved conversations, open or delete. Language and dark-mode switches | `/documents`, `/ingest`, `/documents/delete` |
+| `Conversation` | Example questions, the thread, answers with Listen and Copy, "Try again" on errors | `/speak` (via `useSpeech`) |
+| `Composer` | Question box (Enter sends), mic button with timer and cancel | `/transcribe` (via `useRecorder`) |
+| `ContextPanel` | Weather **Now** and **5 days** tabs with farming alerts; knowledge base stats; sources of the latest answer | `/weather`, `/forecast`, `/health` |
+| `App` | Holds all state and the `ask()` flow | `/query` |
 
-- **Languages:** every label exists in Urdu and English (`T` dictionary in `app.js`). Urdu sets
-  `<html dir="rtl">`, so the whole layout mirrors.
-- **Saved in the browser (localStorage):** last 40 messages, language, chosen document, city.
-- **Safety:** answers are HTML-escaped before a small markdown renderer adds bold and lists.
+- **Languages:** every label exists in Urdu and English (`lib/i18n.ts`). Urdu sets `<html dir="rtl">`,
+  so the whole layout mirrors. Urdu answers keep RTL even when the screen is in English.
+- **Dark mode:** CSS variables in `styles.css` are switched by `<html data-theme="dark">`. The first theme
+  follows the computer's setting, and a tiny script in `index.html` applies it before the page appears.
+- **Saved in the browser (localStorage, keys `agrodoc.*`):** up to 30 conversations of 40 messages each,
+  the active conversation, language, theme, chosen document and city.
+- **Safety:** answers are rendered as React text. The small markdown component only creates bold and
+  lists, and never injects HTML.
 - **Voice recording:** `MediaRecorder` (webm/opus), press to start and press again to send. Recording
   stops automatically after 60 s, and recordings under 0.7 s are rejected.
+- **Development:** `npm run dev` (port 5173) forwards API calls to Flask on :5000.
+  `npm run build` type-checks and writes `dist/`.
 
 ### 3.2 API server — `backend/main.py`
 
 | Route | Method | Input | Output |
 |---|---|---|---|
-| `/` | GET | – | The website (`frontend/web/index.html`) |
+| `/` | GET | – | The website (`frontend/react/dist/index.html`) |
 | `/health` | GET | – | `status`, chunk count, model, `upload_requires_key` |
 | `/documents` | GET | – | List of `{source, chunks}` |
 | `/documents/delete` | POST | `{"source"}` | Removes that document's chunks (needs key if enabled) |
@@ -103,6 +117,7 @@ Plain HTML/CSS/JavaScript, no build step and no framework.
 | `/transcribe` | POST | multipart `audio` + `language` | `{"text"}` |
 | `/speak` | POST | `{"text","lang"}` | `audio/mpeg` |
 | `/weather` | GET | `?city=` | temp, feels_like, humidity, wind, description, icon |
+| `/forecast` | GET | `?city=` | `days[]`: date, min, max, rain_mm, pop, wind_max, humidity, icon, `alerts[]` |
 
 Limits: question ≤ 1000 chars, upload ≤ 20 MB (`MAX_UPLOAD_MB`), audio ≤ 10 MB, speech text ≤ 3000 chars.
 When `UPLOAD_REQUIRES_KEY=1`, `/ingest` and `/documents/delete` require the `X-API-Key` header
@@ -118,6 +133,12 @@ to match `ADMIN_API_KEY`.
   pesticide or fertilizer doses.
 - **Urdu:** the answer is produced in English and then translated by a second LLM call.
 - **Weather:** OpenWeatherMap current weather (https, with timeout), added to the context as one more "document".
+- **Forecast:** `summarise_forecast()` turns the 3-hourly 5-day forecast into one row per local day.
+  It adds alert codes the website translates:
+  - `rain`: ≥ 60% chance or ≥ 5 mm, so delay spraying and irrigation
+  - `heat`: ≥ 40 °C
+  - `frost`: ≤ 2 °C
+  - `wind`: ≥ 10 m/s, so don't spray
 - **Offline cache:** `data/cache/answers.json`, keyed by normalized question, `@@source` and `::lang`.
   It is used when the LLM call fails (for example, no internet).
 
@@ -203,6 +224,8 @@ Network calls always have timeouts, and errors never show a stack trace to the u
 
 ## 6. Running and deploying
 - **Local:** double-click `start_app.bat`, or run `python backend/main.py`, then open http://localhost:5000.
+- **After changing the website code:** `cd frontend/react`, `npm install` (first time only), `npm run build`, then
+  reload the page. During development use `npm run dev` and open http://localhost:5173.
 - **Memory:** the server needs about 1.5 GB of free RAM (embedding model + ChromaDB).
 - **Before putting it on the internet:**
   - Set `UPLOAD_REQUIRES_KEY=1` and a strong `ADMIN_API_KEY`.

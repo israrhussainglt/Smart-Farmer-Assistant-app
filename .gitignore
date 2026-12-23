@@ -16,3 +16,6 @@ data/cache/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Frontend (React): dependencies are installed with npm; the dist/ build IS committed so the app runs without Node
+node_modules/

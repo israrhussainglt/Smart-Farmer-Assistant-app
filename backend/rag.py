@@ -27,6 +27,60 @@ SYSTEM_PROMPT = (
 LANGUAGE_NAMES = {"ur": "Urdu", "en": "English"}
 
 
+# Farming alert thresholds for the forecast (simple, conservative rules of thumb)
+RAIN_PROBABILITY_ALERT = 0.6   # 60% chance of rain
+RAIN_MM_ALERT = 5.0            # mm in a day
+HEAT_ALERT_C = 40.0
+FROST_ALERT_C = 2.0
+WIND_ALERT_MS = 10.0           # spraying drifts above this
+
+
+def summarise_forecast(data: Dict) -> Dict:
+    """Turn OpenWeatherMap's 3-hourly forecast into one row per local day with alert codes."""
+    from datetime import datetime, timedelta, timezone
+
+    city = data.get("city") or {}
+    offset = timedelta(seconds=city.get("timezone", 0))
+    days: Dict[str, Dict] = {}
+    for item in data.get("list", []):
+        local = datetime.fromtimestamp(item["dt"], tz=timezone.utc) + offset
+        key = local.strftime("%Y-%m-%d")
+        main, wind = item.get("main", {}), item.get("wind", {})
+        rain = (item.get("rain") or {}).get("3h", 0.0)
+        weather = (item.get("weather") or [{}])[0]
+        d = days.setdefault(key, {"date": key, "min": main.get("temp_min"), "max": main.get("temp_max"),
+                                  "rain_mm": 0.0, "pop": 0.0, "wind_max": 0.0, "humidity": [],
+                                  "icon": weather.get("icon", ""), "description": weather.get("description", "")})
+        d["min"] = min(d["min"], main.get("temp_min", d["min"]))
+        d["max"] = max(d["max"], main.get("temp_max", d["max"]))
+        d["rain_mm"] += rain
+        d["pop"] = max(d["pop"], item.get("pop", 0.0))
+        d["wind_max"] = max(d["wind_max"], wind.get("speed", 0.0))
+        if main.get("humidity") is not None:
+            d["humidity"].append(main["humidity"])
+        if 11 <= local.hour <= 14:  # midday picture represents the day
+            d["icon"], d["description"] = weather.get("icon", d["icon"]), weather.get("description", d["description"])
+
+    out = []
+    for d in list(days.values())[:5]:
+        hum = d.pop("humidity")
+        d["humidity"] = round(sum(hum) / len(hum)) if hum else None
+        d["rain_mm"] = round(d["rain_mm"], 1)
+        d["pop"] = round(d["pop"], 2)
+        alerts = []
+        if d["pop"] >= RAIN_PROBABILITY_ALERT or d["rain_mm"] >= RAIN_MM_ALERT:
+            alerts.append("rain")
+        if d["max"] is not None and d["max"] >= HEAT_ALERT_C:
+            alerts.append("heat")
+        if d["min"] is not None and d["min"] <= FROST_ALERT_C:
+            alerts.append("frost")
+        if d["wind_max"] >= WIND_ALERT_MS:
+            alerts.append("wind")
+        d["alerts"] = alerts
+        out.append(d)
+    return {"city": city.get("name", ""), "days": out}
+
+
 def _normalize(query: str) -> str:
     return " ".join(query.lower().split())
 
@@ -179,6 +233,23 @@ class AgroDocRAG:
         except Exception as e:
             logger.error(f"Error fetching weather data: {str(e)}")
             return {"error": "Unable to fetch weather data"}
+
+    def fetch_forecast(self, location: str) -> Dict:
+        """5-day forecast summarised per day, with simple farming alerts (codes the UI translates)."""
+        if not self.weather_api_key:
+            return {"error": "WEATHER_API_KEY is not set"}
+        try:
+            response = requests.get(
+                "https://api.openweathermap.org/data/2.5/forecast",
+                params={"q": location, "appid": self.weather_api_key, "units": "metric"},
+                timeout=10,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except Exception as e:
+            logger.error(f"Error fetching forecast: {str(e)}")
+            return {"error": "Unable to fetch the forecast"}
+        return summarise_forecast(data)
 
     @staticmethod
     def format_weather(location: str, data: Dict) -> str:

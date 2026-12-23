@@ -34,11 +34,14 @@ ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 # Off by default so anyone using the app can upload. Turn on (1) before putting the app on the public internet.
 UPLOAD_REQUIRES_KEY = os.getenv("UPLOAD_REQUIRES_KEY", "0") == "1"
 
-# The farmer-facing web app (frontend/web) is served by this same server: one process instead of two
-WEB_DIR = ROOT_DIR / "frontend" / "web"
+# The website is served by this same server: one process instead of two.
+# Prefer the React build (frontend/react/dist, made by `npm run build`); fall back to the plain-JS page.
+REACT_DIST = ROOT_DIR / "frontend" / "react" / "dist"
+WEB_DIR = REACT_DIST if (REACT_DIST / "index.html").exists() else ROOT_DIR / "frontend" / "web"
 mimetypes.add_type("application/javascript", ".js")
 
 app = Flask(__name__, static_folder=str(WEB_DIR), static_url_path="")
+logger.info(f"Serving the website from {WEB_DIR}")
 # base64 makes uploads ~33% bigger
 app.config["MAX_CONTENT_LENGTH"] = int(MAX_UPLOAD_MB * 1.4 * 1024 * 1024)
 rag = AgroDocRAG()
@@ -75,13 +78,13 @@ def too_large(_):
 
 @app.route("/", methods=["GET"])
 def web_app():
-    """The mobile web app."""
+    """The AgroDoc website."""
     return send_from_directory(WEB_DIR, "index.html")
 
 
 @app.after_request
 def no_stale_app(response):
-    # Always check for a fresh page and service worker, so farmers get updates
+    # Always check for a fresh page, so users get updates right away
     if request.path == "/" or request.path.startswith("/assets/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
@@ -108,6 +111,20 @@ def weather():
         "humidity": main.get("humidity"),
         "wind": (data.get("wind") or {}).get("speed"),
     }), 200
+
+
+@app.route("/forecast", methods=["GET"])
+def forecast():
+    """5-day forecast per day with farming alert codes (rain, heat, frost, wind). Query: ?city=Lahore"""
+    city = (request.args.get("city") or "").strip()
+    if not city:
+        return jsonify({"error": "city is required"}), 400
+    if not rag.weather_api_key:
+        return jsonify({"error": "Weather is not set up: add WEATHER_API_KEY to .env"}), 503
+    data = rag.fetch_forecast(city)
+    if "error" in data:
+        return jsonify({"error": "Forecast unavailable. Check the city name and the WEATHER_API_KEY."}), 502
+    return jsonify(data), 200
 
 
 @app.route("/health", methods=["GET"])

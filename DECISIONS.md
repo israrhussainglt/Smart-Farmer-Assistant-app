@@ -4,6 +4,34 @@ Why AgroDoc is built the way it is. Newest first. Each entry: context, decision,
 
 ---
 
+## D-013 · Website rebuilt in React + TypeScript + Vite, with conversations, document delete, forecast and dark mode (2026-12-23)
+**Context.** The owner asked for the frontend in React. The plain-JS dashboard (D-012) worked, but as
+features grow, one 600-line script gets hard to change safely.
+
+**Decision.**
+- `frontend/react/`: React 19 + TypeScript (strict) + Vite 7, no UI library. Same design as D-012.
+- Code is split into components (Sidebar, Conversation, Composer, ContextPanel), hooks (recorder, speech,
+  localStorage) and `lib/` (one `api.ts` for every server call, `i18n.ts` with Urdu/English text checked by TypeScript).
+- New features:
+  - several saved conversations (sidebar tab)
+  - delete a document, with an inline confirm
+  - 5-day forecast with farming alerts (new `GET /forecast`)
+  - dark mode
+- `npm run build` writes `frontend/react/dist`, which Flask serves. **dist/ is committed**, so running the app
+  needs only Python (no Node). Flask falls back to `frontend/web` if `dist/` is missing.
+
+**Alternatives.**
+- Next.js: needs its own Node server next to Flask.
+- Vue or Svelte: smaller communities.
+- Keep plain JS: harder to grow.
+
+**Consequences.**
+- Changing the UI needs Node and npm, plus a rebuild (`npm run build`) before committing.
+- `node_modules/` is git-ignored.
+- Alert thresholds are simple rules of thumb (`backend/rag.py`) and should be reviewed with an agronomist.
+
+---
+
 ## D-012 · Professional web dashboard served by Flask, replacing Streamlit as the main UI (2026-12-23)
 **Context.** The owner wanted a more professional website design. Streamlit limits layout and styling,
 and running two servers (Flask + Streamlit) costs memory on a low-RAM machine.

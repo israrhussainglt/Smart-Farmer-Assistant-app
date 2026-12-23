@@ -13,8 +13,8 @@ ability. Every feature should be judged by: *can this farmer use it?*
 
 ## Architecture
 ```
-Web dashboard (frontend/web, served by Flask at /)  --HTTP JSON-->  Flask API (backend/main.py)
-(old Streamlit UI frontend/app.py still works as a fallback)
+React website (frontend/react, built to dist/, served by Flask at /)  --HTTP JSON-->  Flask API (backend/main.py)
+(fallbacks: plain-JS page frontend/web, Streamlit UI frontend/app.py)
                                                    |
                                                    v
                                           AgroDocRAG (backend/rag.py)
@@ -24,12 +24,13 @@ Web dashboard (frontend/web, served by Flask at /)  --HTTP JSON-->  Flask API (b
 | File | Role |
 |---|---|
 | `backend/config.py` | Project paths, loads `config/config.yaml` and `.env`. Always import settings from here |
-| `backend/main.py` | Flask API and website: `/` (web app), `/health`, `/query`, `/ingest`, `/documents`, `/transcribe`, `/speak`, `/weather` |
+| `backend/main.py` | Flask API and website: `/` (web app), `/health`, `/query`, `/ingest`, `/documents`, `/transcribe`, `/speak`, `/weather`, `/forecast` |
 | `backend/rag.py` | Retrieval, LLM calls (`_chat`), Urdu translation, weather, on-disk offline cache |
 | `backend/embeddings.py` | Embedding model, loaded once (`get_embedding_function`) |
 | `backend/preprocess.py` | PDF/text parsing (pypdf) and chunking |
 | `backend/seed.py` | Loads all files in `data/raw/` into ChromaDB |
-| `frontend/web/` | Main web dashboard (index.html, assets/app.css, assets/app.js): documents sidebar, chat with voice and Listen, weather, knowledge base and sources panel. Urdu RTL / English |
+| `frontend/react/` | Main website (React 19 + TypeScript + Vite). `src/App.tsx` state, `components/`, `hooks/`, `lib/i18n.ts` (all UI text), `lib/api.ts` (all server calls), `styles.css` (light + dark). Build output `dist/` is committed |
+| `frontend/web/` | Older plain-JS website, used only if `frontend/react/dist` is missing |
 | `frontend/app.py` | Old Streamlit UI (fallback) |
 | `backend/voice.py` | Speech-to-text (Groq Whisper) and text-to-speech (gTTS) |
 | `config/config.yaml` | Model names, languages, error messages |
@@ -38,6 +39,8 @@ Web dashboard (frontend/web, served by Flask at /)  --HTTP JSON-->  Flask API (b
 ## Running
 ```powershell
 python backend/main.py                     # API + website on http://localhost:5000 (wait ~10-25s for model load)
+cd frontend/react && npm run build         # rebuild the website after changing frontend/react/src
+cd frontend/react && npm run dev           # live-reload website on :5173 (API forwarded to :5000)
 python -m streamlit run frontend/app.py    # old Streamlit UI on :8501 (optional)
 python -m backend.seed                     # (re)load documents from data/raw/
 ```
@@ -58,6 +61,8 @@ Or double-click `start_app.bat`. Secrets go in `.env` (copy from `.env.example`)
 ## Conventions
 - Keep answers farmer-friendly: short, simple, practical. Never invent pesticide/fertilizer doses.
 - Every user-facing string must exist in **both Urdu and English**; Urdu text is shown right-to-left.
+  In the React site add strings to both objects in `frontend/react/src/lib/i18n.ts` (TypeScript enforces this).
+- After any change in `frontend/react/src`, run `npm run build` and commit `dist/` too, or Flask keeps serving the old build.
 - Network calls always have a timeout and a friendly fallback message, never a stack trace to the user.
 - Settings: `config/config.yaml` for non-secrets, `.env` for secrets; env vars override yaml.
 - Chunk IDs are content hashes and written with `upsert`, so re-ingesting a file never duplicates it.

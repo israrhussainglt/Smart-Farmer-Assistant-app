@@ -24,7 +24,7 @@
 
 | Layer         | Technology                                           |
 | ------------- | ---------------------------------------------------- |
-| **Frontend**  | Web dashboard (HTML/CSS/JS served by Flask); Streamlit fallback |
+| **Frontend**  | React 19 + TypeScript + Vite (built site served by Flask); Streamlit fallback |
 | **Backend**   | Flask (API handling and RAG logic)                   |
 | **LLM**       | Groq: openai/gpt-oss-120b (configurable)             |
 | **Embedding** | HuggingFace: `paraphrase-multilingual-MiniLM-L12-v2` |
@@ -94,6 +94,7 @@ python backend/main.py
 
 ```bash
 python backend/main.py   # then open http://localhost:5000
+# change the website: cd frontend/react && npm install && npm run build
 # optional old UI: streamlit run frontend/app.py
 ```
 
@@ -138,7 +139,8 @@ agrodoc/
 │   ├── preprocess.py   # PDF/text parsing and chunking
 │   └── seed.py         # load data/raw/ into the knowledge base
 ├── frontend/
-│   ├── web/            # Web dashboard (index.html, assets/app.css, assets/app.js)
+│   ├── react/          # Main website: React + TypeScript + Vite (src/, built dist/)
+│   ├── web/            # Older plain-JS website (fallback)
 │   └── app.py          # Old Streamlit UI (fallback)
 ├── config/config.yaml
 ├── data/raw/           # source documents
