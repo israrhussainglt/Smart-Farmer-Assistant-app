@@ -52,6 +52,18 @@ Last updated: 2026-12-23
 - [x] Tested: upload with no key, document list, a question answered only from the chosen file,
       "All documents" still searches everything, key check returns 401 when switched on
 
+### 2026-12-23 · Faster "Listen" (decision D-011)
+- [x] Speech split into ≤100-char pieces fetched in parallel: same Urdu answer 146 s → 4.8 s
+- [x] Audio cached on disk (`data/cache/tts/`): replay in 0.01 s
+- [x] Audio prepared in the background after each answer: Listen ready in ~1 s, or instantly after reading
+- [x] Shorter answers (≤ ~150 words): answers now 1.7–2.5 s
+- [x] Page no longer re-fetches `/health` and `/documents` (~2 s each) on every click: they are cached
+      (frontend 5 min, backend until documents change)
+- [x] Browser test: Get Answer 9.9 s → 4.2 s, Listen 6.8 s → 2.4 s, 60 s Urdu clip plays through
+- [ ] Not verified: behaviour if Google rate-limits many parallel requests on a busy public server
+- [ ] Embedding model still contacts Hugging Face at startup despite `local_files_only=True` (investigate)
+- [ ] Dev PC runs out of memory with Chrome + Docker open (backend needs ~1.5 GB free to start)
+
 ## Known issues / to do
 - [ ] **Replace the weather key** in `.env` with the 32-character key from openweathermap.org
 - [x] Personal resume PDF removed from the knowledge base (`POST /documents/delete`) and the database compacted

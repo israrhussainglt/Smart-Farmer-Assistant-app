@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT = (
     "You are AgroDoc, a smart farmer assistant for farmers in Pakistan. "
     "Answer using the provided context and, when given, the local weather. "
-    "Use clear, simple language suitable for low-tech farmers, and keep answers short and practical. "
+    "Use clear, simple language suitable for low-tech farmers. Keep answers short and practical: "
+    "at most about 150 words and at most 5 bullet points, because many farmers listen to the answer. "
     "If the context does not contain the answer, say you are not sure and suggest contacting the "
     "local agriculture extension office. Never invent pesticide or fertilizer doses; when you mention "
     "a chemical, remind the farmer to follow the label and local expert advice."
@@ -56,6 +57,7 @@ class AgroDocRAG:
         # Answer cache saved to disk so it survives restarts (used when the LLM is unreachable)
         self._cache_lock = threading.Lock()
         self.offline_cache = self._load_cache()
+        self._sources_cache: Optional[List[Dict]] = None
 
     # ---------- offline cache ----------
 
@@ -111,6 +113,7 @@ class AgroDocRAG:
                 embeddings=[embeddings[i] for i in idx],
                 metadatas=[metadatas[i] or {"source": "unknown"} for i in idx],
             )
+            self._sources_cache = None
             logger.info(f"Stored {len(idx)} document chunks in ChromaDB at {CHROMA_DIR}")
             return len(idx)
         except Exception as e:
@@ -118,19 +121,23 @@ class AgroDocRAG:
             raise
 
     def list_sources(self) -> List[Dict]:
-        """All document names in the knowledge base with their chunk counts."""
+        """All document names with their chunk counts (kept in memory until documents change)."""
+        if self._sources_cache is not None:
+            return self._sources_cache
         counts: Dict[str, int] = {}
         metadatas = self.collection.get(include=["metadatas"])["metadatas"] or []
         for meta in metadatas:
             name = (meta or {}).get("source", "unknown")
             counts[name] = counts.get(name, 0) + 1
-        return [{"source": name, "chunks": n} for name, n in sorted(counts.items())]
+        self._sources_cache = [{"source": name, "chunks": n} for name, n in sorted(counts.items())]
+        return self._sources_cache
 
     def delete_source(self, source: str) -> int:
         """Delete all chunks of one document. Returns how many were removed."""
         ids = self.collection.get(where={"source": source}, include=[])["ids"]
         if ids:
             self.collection.delete(ids=ids)
+            self._sources_cache = None
             # Cached answers may quote the deleted document, so drop them
             self._cache_clear()
             logger.info(f"Deleted {len(ids)} chunks of {source}")

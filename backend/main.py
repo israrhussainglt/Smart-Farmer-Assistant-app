@@ -3,6 +3,7 @@ import hmac
 import logging
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from pathlib import Path
 
@@ -36,6 +37,15 @@ app = Flask(__name__)
 # base64 makes uploads ~33% bigger
 app.config["MAX_CONTENT_LENGTH"] = int(MAX_UPLOAD_MB * 1.4 * 1024 * 1024)
 rag = AgroDocRAG()
+# Prepares the spoken answer in the background right after each answer, so "Listen" is usually instant
+_speech_warmer = ThreadPoolExecutor(max_workers=2)
+
+
+def _prepare_speech(text: str, lang: str) -> None:
+    try:
+        synthesize_speech(text, lang)
+    except Exception as e:
+        logger.info(f"Background speech preparation skipped: {e}")
 
 
 def require_admin(view):
@@ -148,6 +158,10 @@ def process_query():
             return jsonify({"error": f"Unsupported language: {target_lang}"}), 400
 
         result = rag.process_query(query, location, target_lang, source=source)
+        if "error" not in result:
+            spoken = result["translated_answer"] if target_lang != "en" else result["answer"]
+            if spoken and len(spoken) <= MAX_SPEAK_CHARS:
+                _speech_warmer.submit(_prepare_speech, spoken, target_lang)
         status = 503 if "error" in result else 200
         return jsonify(result), status
     except Exception:

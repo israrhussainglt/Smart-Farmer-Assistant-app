@@ -4,6 +4,24 @@ Why AgroDoc is built the way it is. Newest first. Each entry: context, decision,
 
 ---
 
+## D-011 · Faster spoken answers: fewer, parallel TTS requests + background preparation + shorter answers (2026-12-23)
+**Context.** "Listen" took 25–146 s. gTTS splits text at every comma and sends one request per piece, one
+after another (a 1000-character Urdu answer = 54 requests at ~2.7 s each on our connection).
+
+**Decision.**
+- Split text ourselves into ≤100-character pieces (Google's limit) at sentence ends and spaces: 54 → 12 requests.
+- Fetch the pieces in parallel (16 at a time) and join the MP3 bytes in order.
+- Cache audio on disk (`data/cache/tts/`), so replaying is instant.
+- Start making the audio in the background as soon as `/query` returns an answer, with a per-text lock so
+  "Listen" waits for that job instead of repeating it.
+- System prompt now asks for at most ~150 words / 5 bullets: easier to listen to, and faster to generate and translate.
+
+**Result.** Listen: 1.2 s when pressed immediately, ~0 s after reading; answers 1.7–2.5 s.
+**Trade-off.** Audio is prepared even if nobody presses Listen (extra free gTTS requests). Many parallel
+requests could be rate-limited by Google; each piece retries once.
+
+---
+
 ## D-010 · Open upload on the main page + "Answer from" one document (2026-12-23)
 **Context.** The owner wants anyone using the app to add documents from the main page, without an admin
 key, and wants questions (typed or spoken) answered from a specific uploaded PDF.

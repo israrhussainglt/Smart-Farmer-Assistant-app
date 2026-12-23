@@ -46,6 +46,16 @@ def get_backend(path: str, timeout: int = 15):
         return None
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def get_health():
+    return get_backend("/health") or {}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_documents():
+    return (get_backend("/documents") or {}).get("documents", [])
+
+
 def show_sources(context):
     seen = set()
     for ctx in context:
@@ -169,7 +179,7 @@ text = LABELS[lang]
 # ---------- 1. Upload a document ----------
 st.header(text["upload_header"])
 st.caption(text["upload_help"])
-health = get_backend("/health") or {}
+health = get_health()
 uploaded_file = st.file_uploader(text["upload_label"], type=["txt", "pdf"])
 upload_key = ""
 if health.get("upload_requires_key"):
@@ -201,11 +211,12 @@ if uploaded_file is not None:
             st.success(f"✅ {uploaded_file.name}: {ingested['message']}")
             # Answer the next questions from the document that was just added
             st.session_state.source_choice = uploaded_file.name
+            get_documents.clear()  # show the new document in the "Answer from" list
 
 # ---------- 2. Ask a question ----------
 st.header(text["ask_header"])
 
-docs = (get_backend("/documents") or {}).get("documents", [])
+docs = get_documents()
 doc_names = [d["source"] for d in docs]
 options = [ALL_DOCS] + doc_names
 if st.session_state.source_choice not in options:
